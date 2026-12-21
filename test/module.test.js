@@ -113,10 +113,47 @@ test('an old status answer does not overwrite a newer command', async () => {
 })
 
 test('notices changes made elsewhere', async () => {
-	const { mock, seen } = await setup()
+	const { mock, seen, feedback } = await setup()
+	const onAir = (runlevel) => feedback('runlevel_active', { runlevel, cg: '2' })
 	mock.cgs.set('2', 'playing')
-	await until(() => seen.values.cg_2_state === 'playing', 'the outside change')
+	mock.onAir.set('2', 'News &amp; Weather')
+	await until(() => seen.values.cg_2_runlevel === 'News & Weather', 'the outside start')
+	assert.equal(seen.values.cg_2_state, 'playing')
+	assert.equal(seen.values.cg_2_since, 'Today, 4:42 pm')
+	assert.equal(onAir('5'), true)
+	assert.equal(onAir('12'), false)
+	assert.equal(onAir(''), false)
+	assert.equal(seen.values.cg_1_runlevel, '')
+
+	mock.cgs.set('2', 'paused')
+	await until(() => seen.values.cg_2_state === 'paused', 'the outside pause')
+	assert.equal(onAir('5'), true)
+
+	mock.onAir.set('2', 'Test Bug')
+	await until(() => onAir('12'), 'another runlevel taking over')
+	assert.equal(onAir('5'), false)
+
+	mock.cgs.set('2', 'stopping')
+	await until(() => seen.values.cg_2_state === 'stopping', 'the outside stop')
+	assert.equal(onAir('12'), false)
 	assert.equal(seen.values.cg_2_runlevel, '')
+	mock.cgs.set('2', 'idle')
+	await until(() => seen.values.cg_2_state === 'idle', 'idle')
+})
+
+test('an old Broadcast page does not overwrite a newer command', async () => {
+	const { mock, seen, run } = await setup()
+	mock.cgs.set('1', 'playing')
+	mock.onAir.set('1', 'News &amp; Weather')
+	await until(() => seen.values.cg_1_runlevel === 'News & Weather', 'the outside start')
+	mock.pageDelay = 400
+	const before = mock.pageRequests
+	await until(() => mock.pageRequests > before, 'a slow page to start')
+	mock.pageDelay = 0
+	await run('stop', { cg: '1' })
+	await new Promise((r) => setTimeout(r, 600))
+	assert.equal(seen.values.cg_1_state, 'idle')
+	assert.equal(seen.values.cg_1_runlevel, '')
 })
 
 test('quick presses on one CG arrive in order', async () => {

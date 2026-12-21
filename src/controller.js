@@ -1,7 +1,6 @@
 import { AuthError } from './client.js'
 import { CgState } from './protocol.js'
 
-const RUNLEVEL_REFRESH_MS = 5 * 60 * 1000
 const RETRY_MS = 10 * 1000
 const AUTH_RETRY_MS = 60 * 1000
 const START_GRACE_MS = 3000
@@ -21,7 +20,6 @@ export class Controller {
 	#queues = new Map()
 	#revisions = new Map()
 	#startingUntil = new Map()
-	#runlevelsLoadedAt = -Infinity
 
 	/**
 	 * @param events.onConnection (ok: boolean, error?: Error)
@@ -35,8 +33,9 @@ export class Controller {
 		this.#events = events
 		this.cgs = cgs
 		this.runlevels = []
-		/** @type {Map<number, { state: string, runlevel: string | null }>} */
-		this.status = new Map(cgs.map((cg) => [cg.number, { state: CgState.Unknown, runlevel: null }]))
+		/** `runlevel` is a name, because that is all the server reports. Both texts are empty when nothing is on air.
+		 * @type {Map<number, { state: string, runlevel: string, since: string }>} */
+		this.status = new Map(cgs.map((cg) => [cg.number, { state: CgState.Unknown, runlevel: '', since: '' }]))
 	}
 
 	start() {
@@ -56,15 +55,16 @@ export class Controller {
 	async #loop() {
 		let delay = this.#pollMs
 		try {
-			if (Date.now() - this.#runlevelsLoadedAt > RUNLEVEL_REFRESH_MS) await this.refreshRunlevels()
+			const revisions = new Map(this.#revisions)
+			const onAir = await this.refreshRunlevels()
 			for (const cg of this.cgs) {
 				if (this.#closed) return
-				await this.#poll(cg.number)
+				await this.#poll(cg.number, { onAir, revision: revisions.get(cg.number) })
 			}
 			if (!this.#closed) this.#events.onConnection(true)
 		} catch (e) {
 			if (this.#closed) return
-			for (const cg of this.cgs) this.#setStatus(cg.number, { state: CgState.Unknown })
+			for (const cg of this.cgs) this.#setStatus(cg.number, { state: CgState.Unknown, runlevel: '', since: '' })
 			this.#events.onConnection(false, e)
 			// A wrong password is slow to retry, so it doesn't flood the server's log
 			delay = e instanceof AuthError ? AUTH_RETRY_MS : RETRY_MS
@@ -72,30 +72,34 @@ export class Controller {
 		if (!this.#closed) this.#timer = setTimeout(() => void this.#loop(), delay)
 	}
 
+	/** Update the runlevel list, and return what is on air */
 	async refreshRunlevels() {
-		const runlevels = await this.#client.getRunlevels()
-		if (this.#closed) return
-		this.#runlevelsLoadedAt = Date.now()
-		if (JSON.stringify(runlevels) === JSON.stringify(this.runlevels)) return
-		this.runlevels = runlevels
-		this.#events.onRunlevels()
+		const { runlevels, onAir } = await this.#client.getBroadcastPage()
+		if (!this.#closed && JSON.stringify(runlevels) !== JSON.stringify(this.runlevels)) {
+			this.runlevels = runlevels
+			this.#events.onRunlevels()
+		}
+		return onAir
 	}
 
-	async #poll(cg) {
-		const revision = this.#revisions.get(cg)
+	/** @param page what the Broadcast page showed, and the revision from before it was read */
+	async #poll(cg, page) {
+		const revision = page ? page.revision : this.#revisions.get(cg)
 		const state = await this.#client.getCgState(cg)
 		// A command sent meanwhile makes this answer out of date
 		if (this.#closed || revision !== this.#revisions.get(cg)) return
 		// Right after a play, the server may not report the runlevel as running yet
-		if (state === CgState.Idle && Date.now() < (this.#startingUntil.get(cg) ?? 0)) return
-		this.#setStatus(cg, { state })
+		const starting = Date.now() < (this.#startingUntil.get(cg) ?? 0)
+		if (state === CgState.Idle && starting) return
+		const shown = page?.onAir.get(cg) ?? { runlevel: '', since: '' }
+		this.#setStatus(cg, page && !starting ? { state, ...shown } : { state })
 	}
 
 	#setStatus(cg, change) {
 		const before = this.status.get(cg)
 		const after = { ...before, ...change }
-		if (after.state === CgState.Idle) after.runlevel = null
-		if (before.state === after.state && before.runlevel === after.runlevel) return
+		if (after.state === CgState.Idle) after.runlevel = after.since = ''
+		if (before.state === after.state && before.runlevel === after.runlevel && before.since === after.since) return
 		this.status.set(cg, after)
 		this.#events.onState(cg)
 	}
@@ -143,7 +147,7 @@ export class Controller {
 			const accepted = await this.#client.play(runlevel, cg)
 			if (!accepted) throw new Error('NewsTicker did not open the on-air screen. Check the CG before trying again')
 			this.#startingUntil.set(cg, Date.now() + START_GRACE_MS)
-			this.#setStatus(cg, { state: CgState.Playing, runlevel })
+			this.#setStatus(cg, { state: CgState.Playing, runlevel: name, since: '' })
 		})
 	}
 

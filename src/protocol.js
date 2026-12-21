@@ -13,8 +13,8 @@ export const CgState = Object.freeze({
 	Unknown: 'unknown',
 })
 
-/** Query string of the Broadcast page, which lists every runlevel */
-export function runlevelListQuery() {
+/** Query string of the Broadcast page, which lists every runlevel, and those on air. Reading it changes nothing. */
+export function broadcastPageQuery() {
 	return new URLSearchParams({ doLogin: MODULE })
 }
 
@@ -70,12 +70,36 @@ export function parseRunlevels(html) {
 		const runlevels = []
 		for (const option of select[2].matchAll(new RegExp(`(<option\\b${TAG_TAIL})([^<]*)`, 'gi'))) {
 			const id = parseAttributes(option[1]).value ?? ''
-			const name = decodeEntities(option[2]).replace(/\s+/g, ' ').trim()
+			const name = text(option[2])
 			if (/^\d+$/.test(id)) runlevels.push({ id, name: name || `Runlevel ${id}` })
 		}
 		return runlevels
 	}
 	return null
+}
+
+const text = (html) => decodeEntities(html).replace(/\s+/g, ' ').trim()
+
+/**
+ * Read which runlevel is on each CG, from lines like
+ * "<B>News Ticker</B> broadcasting on <B>Main</B> since Today, 4:42 pm".
+ * Each line is in a form of its own, whose hidden cgname field holds the CG number.
+ * Paused runlevels look the same as playing ones here. One that is stopping is no longer listed.
+ * @returns {Map<number, { runlevel: string, since: string }>}
+ */
+export function parseOnAir(html) {
+	const onAir = new Map()
+	for (const form of html.split(/<form\b/i).slice(1)) {
+		const line = form.match(/<b>([^<]*)<\/b>\s*broadcasting\s+on\s*<b>[^<]*<\/b>\s*since\s+([^<]*)/i)
+		if (!line) continue
+		for (const input of form.matchAll(new RegExp(`<input\\b${TAG_TAIL}`, 'gi'))) {
+			const { name, value } = parseAttributes(input[0])
+			if (name === 'cgname' && /^\d+$/.test(value ?? '')) {
+				onAir.set(Number(value), { runlevel: text(line[1]), since: text(line[2]) })
+			}
+		}
+	}
+	return onAir
 }
 
 /**

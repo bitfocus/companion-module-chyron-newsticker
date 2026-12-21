@@ -38,7 +38,7 @@ export function getActions(self) {
 		},
 		refresh_runlevels: {
 			name: 'Reload runlevel list',
-			description: 'Also happens by itself every 5 minutes.',
+			description: 'Also happens by itself with every status check.',
 			options: [],
 			callback: async () => controller().refreshRunlevels(),
 		},

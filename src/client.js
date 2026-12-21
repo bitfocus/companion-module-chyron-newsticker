@@ -1,10 +1,11 @@
 import {
 	TICKER_PATH,
+	broadcastPageQuery,
 	isPlayAccepted,
 	parseCgState,
+	parseOnAir,
 	parseRunlevels,
 	playBody,
-	runlevelListQuery,
 	statusQuery,
 	transportBody,
 } from './protocol.js'
@@ -58,10 +59,12 @@ export class NewsTickerClient {
 		return new TextDecoder('windows-1252').decode(body)
 	}
 
-	async getRunlevels() {
-		const runlevels = parseRunlevels(await this.#request('GET', runlevelListQuery()))
+	/** The runlevels that exist, and the ones on air by CG number */
+	async getBroadcastPage() {
+		const html = await this.#request('GET', broadcastPageQuery())
+		const runlevels = parseRunlevels(html)
 		if (!runlevels) throw new Error('No runlevel list found. Does this user have access to the Broadcast page?')
-		return runlevels
+		return { runlevels, onAir: parseOnAir(html) }
 	}
 
 	async getCgState(cg) {

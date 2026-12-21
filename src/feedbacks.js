@@ -31,16 +31,15 @@ export function getFeedbacks(self) {
 		},
 		runlevel_active: {
 			type: 'boolean',
-			name: 'Runlevel started from Companion is on CG',
-			description:
-				'True while the CG is playing or paused and this runlevel was the last one started from this connection. NewsTicker does not report which runlevel is on air, so one started elsewhere is not seen.',
+			name: 'Runlevel is on CG',
+			description: 'True while this runlevel is playing or paused on the CG, whoever started it.',
 			defaultStyle: { bgcolor: 0xcc0000, color: 0xffffff },
 			options: [runlevelOption(self), cg],
 			callback: ({ options }) => {
 				const current = status(options)
-				if (!current || current.runlevel === null) return false
+				if (!current?.runlevel) return false
 				const active = current.state === CgState.Playing || current.state === CgState.Paused
-				return active && current.runlevel === String(options.runlevel)
+				return active && current.runlevel === self.controller.runlevelName(options.runlevel)
 			},
 		},
 	}

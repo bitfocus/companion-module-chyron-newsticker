@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isPlayAccepted, parseBaseUrl, parseCgList, parseCgState, parseRunlevels } from '../src/protocol.js'
+import { isPlayAccepted, parseBaseUrl, parseCgList, parseCgState, parseOnAir, parseRunlevels } from '../src/protocol.js'
 
 const submit = (...values) => values.map((v) => `<input type=submit name="action" value="${v}">`).join('')
 
@@ -44,4 +44,19 @@ test('parses the address', () => {
 	assert.equal(parseBaseUrl('https://ticker.local:8443/cgi-bin/x'), 'https://ticker.local:8443')
 	assert.equal(parseBaseUrl(''), null)
 	assert.equal(parseBaseUrl('http://'), null)
+})
+
+test('reads what is on air on each CG', () => {
+	const line = (cg, name, on) =>
+		`<FORM METHOD="post" name=fm2><INPUT TYPE='HIDDEN' NAME='screen' VALUE='login'><INPUT TYPE="HIDDEN" NAME="cgname" VALUE="${cg}"><BR><CENTER>
+		<B>${name}</B> broadcasting \n\t\t\ton <B>${on}</B> since Today, 4:42 pm<BR><INPUT TYPE="SUBMIT" NAME="action" VALUE="Monitor Broadcast"></FORM>`
+	const list = '<FORM name=fm><select name="runlevel"><option value="5">News</select></FORM>'
+	assert.deepEqual(
+		[...parseOnAir(`<html>${line(1, 'News &amp; Weather', 'Main')}${line(12, 'Bug', 'Sub')}${list}</html>`)],
+		[
+			[1, { runlevel: 'News & Weather', since: 'Today, 4:42 pm' }],
+			[12, { runlevel: 'Bug', since: 'Today, 4:42 pm' }],
+		],
+	)
+	assert.equal(parseOnAir(list).size, 0)
 })

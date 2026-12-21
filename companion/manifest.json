@@ -5,7 +5,7 @@
 	"name": "Chyron NewsTicker",
 	"shortname": "newsticker",
 	"description": "Play, pause, resume and stop runlevels on a Chyron NewsTicker",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"license": "MIT",
 	"repository": "git+https://github.com/bitfocus/companion-module-chyron-newsticker.git",
 	"bugs": "https://github.com/bitfocus/companion-module-chyron-newsticker/issues",

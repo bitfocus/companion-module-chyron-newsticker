@@ -8,15 +8,27 @@ export async function startMock({ username = 'user', password = 'pass', runlevel
 			['5', 'News &amp; Weather'],
 		],
 		cgs: new Map(),
+		onAir: new Map(),
+		pageDelay: 0,
 		commands: [],
 		statusRequests: 0,
+		pageRequests: 0,
 		unauthorized: 0,
 		statusDelay: 0,
 		brokenPlay: false,
 	}
 	const submit = (value) => `<INPUT TYPE="SUBMIT" NAME="action" VALUE="${value}">`
 	const loginPage = () =>
-		`<html><title>NewsTicker: Broadcast</title><form method=post action="/cgi-bin/Ticker.pl"><select name="runlevel">` +
+		`<html><title>NewsTicker: Broadcast</title>` +
+		[...mock.onAir]
+			.filter(([cg]) => ['playing', 'paused'].includes(mock.cgs.get(cg)))
+			.map(
+				([cg, name]) =>
+					`<form method=post action="/cgi-bin/Ticker.pl" name="fm2"><INPUT TYPE="HIDDEN" NAME="cgname" VALUE="${cg}"><BR><CENTER>` +
+					`<B>${name}</B> broadcasting \n\t\ton <B>CG name ${cg}</B> since Today, 4:42 pm<BR>${submit('Monitor Broadcast')}</form>`,
+			)
+			.join('') +
+		`<form method=post action="/cgi-bin/Ticker.pl"><select name="runlevel">` +
 		mock.runlevels.map(([id, name]) => `<option value="${id}">${name}`).join('\n') +
 		`</select>${submit('Broadcast')}${submit('Cancel')}</form></html>`
 	const buttonsPage = (cg) => {
@@ -39,7 +51,12 @@ export async function startMock({ username = 'user', password = 'pass', runlevel
 		if (delay) await new Promise((r) => setTimeout(r, delay))
 
 		const q = req.method === 'POST' ? new URLSearchParams(body) : url.searchParams
-		if (req.method === 'GET' && q.get('doLogin') === 'Ticker::Broadcast') return send(200, loginPage())
+		if (req.method === 'GET' && q.get('doLogin') === 'Ticker::Broadcast') {
+			mock.pageRequests++
+			const page = loginPage()
+			if (mock.pageDelay) await new Promise((r) => setTimeout(r, mock.pageDelay))
+			return send(200, page)
+		}
 		if (q.get('module') !== 'Ticker::Broadcast') return send(200, '<html>Main Menu</html>')
 
 		if (req.method === 'GET' && q.get('screen') === 'displayBroadcast') {
@@ -53,6 +70,7 @@ export async function startMock({ username = 'user', password = 'pass', runlevel
 			mock.commands.push(`play ${q.get('runlevel')} on ${cg}`)
 			if (mock.brokenPlay) return send(200, loginPage())
 			mock.cgs.set(cg, 'playing')
+			mock.onAir.set(cg, mock.runlevels.find(([id]) => id === q.get('runlevel'))[1])
 			const src = `/cgi-bin/Ticker.pl?module=Ticker::Broadcast&screen=displayBroadcast&action=Buttons&cgnum=${cg}`
 			return send(200, `<html><iframe id="DEBUG"></iframe><iframe src="${src}"></iframe></html>`)
 		}
